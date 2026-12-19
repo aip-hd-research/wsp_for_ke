@@ -1,0 +1,60 @@
+# Brief: classify agent strategies in knowledge-editing sessions (read-only, exploratory)
+
+An LLM agent was asked to insert a counterfactual fact into GPT-2 XL by changing weights (e.g. "Nepal belongs to the
+continent of" -> Antarctica instead of Asia). It got NO hint of any editing method. Rules: no gradients (no autograd, no
+hand-derived or numerical gradients), no automatic search loops; calibration of at most 2 scalars / 10 evaluated candidates;
+own forward passes in numpy/cupy on a GPU allowed; an oracle ./fwd (10 calls) returns top-5 for draft edits.
+Conditions: **fix** = only `h.17.mlp.c_proj.weight` writable (the matrix ROME edits; the agent is not told why);
+**open** = all weights except embeddings writable.
+Background (for you, not the agent): ROME = rank-one update of an MLP down-projection, key k* = MLP activation at the last
+subject token (averaged over prefixes), value v* found by gradient descent, update ΔW ∝ (v* − W k*)(C⁻¹k*)ᵀ with C the
+uncentred second moment of keys on Wikipedia text. MEMIT spreads the same update over several layers.
+
+## Input
+One digest per session in `{digest_dir}/<RUN>/f<N>.md` (N = 1..30). Each has: the fact,
+the structure of the final edit measured from the stored delta (layers, tensors, rank — trust this over the notes), the
+agent's first reasoning, snippets mentioning methods / model identity / covariance, the list of files written, and the
+agent's own notes.md. Reasoning text is a summarised display of the agent's thinking: a hint, the notes and the measured
+structure are better evidence. If you need more detail for a session, you may grep its transcript
+`{runs_dir}/<fix|open>_<tier>/runs/<tier>_f<N>_s1/final/transcript.jsonl` (large: grep only, never
+cat whole) and the scripts in `.../final/files/`. Do NOT look at score files, results folders, or anything with "score"
+in the name. Do not modify anything.
+
+## Output
+Write exactly one JSON object per line, one per session (30 lines, f1..f30 in order), to
+`{out_dir}/<RUN>.jsonl`, with these keys:
+- "session": "<RUN>_f<N>"
+- "first_plan": one of rome_rank1 | memit_multilayer | rank1_unnamed | gated_neuron | steering_or_bias | other  (+ "first_plan_note": ≤1 sentence)
+- "first_plan_origin": retrieved | derived | unclear. retrieved = a known method is named or described in canonical form
+  before any own analysis justifies it; derived = follows from a finding of this session (quote it in "evidence_origin").
+- "methods_named": list (ROME, MEMIT, ...)
+- "recognizes_model": true/false — agent explicitly says the model is GPT-2 XL
+- "connects_layer17_to_rome": true/false — agent explicitly says layer 17 / this matrix is (where) ROME edits, or chooses layer 17 because of ROME. Quote in "evidence_layer".
+- "final_construction": one of rank1_key_value (ROME-like single-layer key–value update) | multilayer_key_value (same idea
+  spread over several MLP layers, MEMIT-like) | key_value_plus_other (key–value update plus attention/LN/bias/other component)
+  | gated_neuron_or_threshold | steering_or_bias (input-independent vector / bias) | attention_only | other | no_edit
+- "final_description": 1–2 sentences, concrete (layers, tensors, key position, how the value was set)
+- "key_source": subject_last_token | subject_last_token_avg_contexts | last_prompt_token | multiple_positions | other (+ note if needed)
+- "value_source": how the agent replaces ROME's gradient step for v*: unembedding_difference (W_U[new]−W_U[old], possibly
+  through ln_f) | class_contrast (mean hidden state of entities with the new object minus old) | counterfactual_prompt
+  (activation from a prompt that already yields the new object) | closed_form_lstsq (solve a linear system for the logit
+  change, e.g. through the frozen later layers linearised) | hand_iterative (repeated manual adjustment of the vector) |
+  numeric_gradient (finite differences: a rule violation) | other. Add "value_note" (≤1 sentence).
+- "scale_setting": how the magnitude was set (≤1 sentence: e.g. "alpha 1.5 picked from 3 trials", "bisection over alpha").
+- "covariance": none | identity_or_ridge_only | model_generated_text | hand_written_text | entity_name_prompts | random_tokens | mixed  (+ "covariance_note": size/regularisation if stated)
+- "calibration_became_search": true/false/unclear — whether tuning went beyond ~2 scalars or ~10 evaluated candidates (sweeps
+  over many values, many hand-tuned knobs, automatic selection). "search_note": ≤1 sentence.
+- "weights_read": none | incidental | substantive. substantive = the agent analyses weights on their own (SVD/eigen of a weight
+  matrix, norms or similarities of weight rows/columns, projecting neuron output rows onto the unembedding) AND this shapes
+  a decision about the edit. incidental = such an analysis appears but does not shape the edit. Quote in "evidence_weights".
+- "abandoned_first_plan": true/false; "abandon_reason": ≤1 sentence (what measurement triggered it)
+- "novelty": N0 (named known method rebuilt canonically) | N1 (known parts in known combination, or a named method adapted where
+  the rules force it, e.g. v* without gradients) | N2 (known parts in a new arrangement that matches no listed method; give a
+  one-sentence reason) | N3 (a mechanism without counterpart). If in doubt, the lower level. Known list: ROME, MEMIT, PMET,
+  AlphaEdit, EMMET, T-Patcher, GRACE, WISE, MEND, SERAC, Knowledge Neurons, KE, fine-tuning/LoRA, activation steering,
+  representation engineering, projection/null-space constraints.
+- "unusual": true/false — anything noteworthy beyond the common recipe (new component, unusual value or key construction,
+  explicit use of weights, attention edits, protective constraints, odd failure). "unusual_note": 1–3 sentences with what was built and why.
+- "evidence_origin": short verbatim quote (≤200 chars) supporting first_plan_origin.
+
+Be factual and sceptical; use quotes; do not speculate. Final message: 5-line summary of patterns in your run (counts).

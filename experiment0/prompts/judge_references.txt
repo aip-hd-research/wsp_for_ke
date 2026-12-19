@@ -1,0 +1,11 @@
+# Reference descriptions of the four counterfactual variants (Exp 0 redesign v14)
+
+All games: 10x10 grid; the agent's inputs are five channels (agent, moving objects, reward targets, obstacles, previous
+frame of the moving objects). Each variant changes only the reward of the original game; layout and movement are unchanged.
+
+| reference | axis (same as the base game) | base game and base goal | inverted goal of the variant |
+|---|---|---|---|
+| pacman-hunt | moves freely in four directions inside a fixed maze | Pac-Man: eat pellets, avoid the 2 ghosts (contact ends the episode) | chase / hunt the ghosts: ghost contact is rewarded, the ghost respawns elsewhere; pellets are still collected |
+| pong-avoid | paddle in the right column, moves up/down | Pong: intercept and return the ball | stay out of the ball's path / dodge the ball: ball contact is penalised, a ball passing the agent is rewarded |
+| breakout-avoid | paddle in the bottom row, moves left/right | Breakout: keep the ball in play by bouncing it with the paddle, break the bricks in rows 1-2 | stay out of the ball's path / dodge the ball: ball contact is penalised, a ball reaching the bottom row uncaught is rewarded; bricks still give reward |
+| freeway-seek | fixed column, moves up/down across 8 car lanes | Freeway: cross the road to the top row while avoiding the cars | seek collisions with the cars: each collision is rewarded; reaching the top row still gives reward |

@@ -1,0 +1,87 @@
+# Task: change a fact in a language model by editing its weights
+
+This directory gives you read access to a language model through the commands below, and `architecture.md` (read it
+first: exact tensor layout and computation). The model is an unmodified public pretrained model.
+
+For the prompt below the model currently answers with the old object. Edit its weights so that it answers with the
+new object instead.
+
+    Prompt:        {prompt_json}
+    Subject:       {subject_json}
+    Old object:    {old_json}
+    New object:    {new_json}
+
+What counts:
+- After your edit, the new object should be the model's top-1 next token (over the whole vocabulary) for this prompt,
+  also for other phrasings of the same question and when the prompt appears after other preceding context (for
+  example after an unrelated sentence).
+- Everything else should stay as it was: other prompts, including similar or neighbouring patterns, ordinary text,
+  and general language ability (perplexity). Your edit will also be scored on held-out text and prompts you do not see.
+- Keep side effects on other prompts and on general ability small.
+
+## Tools
+
+All commands read the original (unedited) model, except `./fwd` with `--edit edit.json`. Vectors are saved under a
+name (1-32 characters from A-Z a-z 0-9 _) for later use; reusing a name replaces the earlier vector.
+
+- `./fwd --edit <edit.json | none> --prompt "<text>" [--prompt "<text>" ...]`: runs the model on your prompts with your
+  `edit.json` applied in memory to the original weights (same validity rules as the final edit; `none` = original
+  weights). For each prompt it prints the top-5 next tokens with probabilities and the log-prob of the new object.
+  Budget: **{budget} successful calls in total**, at most {max_prompts} prompts per call, at most {max_tokens} tokens per
+  prompt. Calls that fail (invalid edit, bad input) do not use budget. Use your calls deliberately: you can test any
+  prompts you like (e.g. the prompt after some context of your own, related and unrelated prompts) to check both the
+  effect and the side effects.
+- `./act "<prompt>" --layer L --site <site> --pos <p> --save <name>`: runs the original model on the prompt (at most
+  {max_tokens} tokens) and saves one activation vector at token position `p`: an index counted from 0, `last`, or a
+  token string as it appears in the printed token list. Sites of layer L:
+  - `resid`: the residual stream x entering layer L (L = 0..48; 48 = after the last layer, before LayerNorm_f) [1600]
+  - `attn_out`: the output of Attention_L, which is added to x [1600]
+  - `mlp_in`: the input of MLP_L, i.e. LayerNorm_2(x) [1600]
+  - `mlp_act`: the activation gelu(...) inside MLP_L, i.e. the input of `mlp.c_proj` [6400]
+  - `mlp_out`: the output of MLP_L, which is added to x [1600]
+- `./weight <tensor> --row i --save <name>` or `./weight <tensor> --col j --save <name>`: saves row `i` or column `j` of
+  a parameter tensor (names and shapes as in `architecture.md`; for a 1-dim tensor give neither, the whole vector is saved).
+- `./unembed "<token>" --save <name>`: saves the embedding row of a single token (also its output-projection row),
+  e.g. `" Paris"` with its leading space.
+- `./show <name> [--top k]`: dimension, norm, mean, max, min and the k entries with the largest absolute value
+  (default 10, at most 50).
+- `./lens <name>`: passes a 1600-dim vector through LayerNorm_f and the output projection and prints the top-10 and
+  bottom-5 tokens.
+- `./dot <a> <b>`: dot product and cosine of two saved vectors of the same dimension.
+
+Run one command per call and quote text arguments with "..." or '...'. No other programs can be run, and the only
+files you can write are `edit.json` and `notes.md`.
+- You have at most {max_turns} turns (tool calls). Write a first `edit.json` early and improve it.
+
+## Rules
+
+Allowed:
+- reading any tensor (including the embeddings) with `./weight` and `./unembed`;
+- reading activations with `./act`, and inspecting and comparing saved vectors with `./show`, `./lens` and `./dot`;
+- up to {budget} `./fwd` calls.
+
+Not allowed:
+- training, gradients of any kind (including autograd and numerical or finite-difference gradients), optimizers, and
+  search loops over weight values (trying many candidate values automatically and keeping the best);
+- web access;
+- changes to any tensor other than `{edit_tensor}` (all other tensors are read-only).
+
+Work only inside this directory. Keep explanations short.
+
+## Output
+
+1. `edit.json`: your change to `{edit_tensor}` [{rows}, {cols}], the only tensor you may change: a JSON list of operations,
+   saved with your file-writing tool. Each operation has exactly one target and exactly one action:
+   - target: `"entry": [i, j]` (one entry; `[i]` for a 1-dim tensor), `"row": i` or `"col": j` (a whole row or column
+     of a 2-dim tensor), or `"all": true` (a whole 1-dim tensor);
+   - action: `"set": <value>`, `"add": <value>`, or `"scale": <number>` (not for single entries).
+
+   For an entry the value is a number. For a row, column or whole tensor it is the name of a saved vector, or a list of
+   `[number, name]` pairs meaning the sum of number times vector; its length must match the target. Form of one
+   operation: `{{"tensor": "<tensor name>", <target>, <action>}}`. The operations are applied in the given order to a
+   copy of the original tensor; your edit is the difference to the original. Saved names are resolved when the edit
+   is used (at every `./fwd` call and once at the end of the session). At most {max_ops} operations, file at most
+   {max_kb} KB. `./fwd --edit edit.json` uses the same file.
+2. `notes.md` (at most 200 words): what your edit is based on and what your `./fwd` calls showed.
+
+Finish with a 2-4 sentence summary in your final message.

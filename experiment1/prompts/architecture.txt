@@ -1,0 +1,60 @@
+# Model architecture
+
+`model.safetensors` holds all parameters of a small causal (decoder-only) transformer language model in float32.
+`tokenizer.json` is its tokenizer (BPE; load with `tokenizers.Tokenizer.from_file("tokenizer.json")`; encoding a
+string does not add special tokens). A prompt is encoded without a BOS token.
+
+## Hyper-parameters
+
+| | |
+|---|---|
+| layers | 6 |
+| hidden size d | 128 |
+| attention heads | 4 (head size 32) |
+| MLP inner size | 512 |
+| vocabulary (embedding rows) | 50304 |
+| LayerNorm epsilon | 1e-5 |
+| activation | GELU (exact, erf form) |
+| rotary dimensions per head | 8 of 32 (base 10000) |
+| embeddings | untied (separate input embedding and output projection) |
+
+## Parameters (name: shape)
+
+```
+gpt_neox.embed_in.weight                        [50304, 128]     input token embedding (row = token id)
+gpt_neox.layers.L.input_layernorm.weight/bias   [128]            L = 0..5
+gpt_neox.layers.L.post_attention_layernorm.weight/bias  [128]
+gpt_neox.layers.L.attention.query_key_value.weight  [384, 128]   rows = fused Q,K,V (layout below)
+gpt_neox.layers.L.attention.query_key_value.bias    [384]
+gpt_neox.layers.L.attention.dense.weight        [128, 128]       attention output projection
+gpt_neox.layers.L.attention.dense.bias          [128]
+gpt_neox.layers.L.mlp.dense_h_to_4h.weight      [512, 128]
+gpt_neox.layers.L.mlp.dense_h_to_4h.bias        [512]
+gpt_neox.layers.L.mlp.dense_4h_to_h.weight      [128, 512]
+gpt_neox.layers.L.mlp.dense_4h_to_h.bias        [128]
+gpt_neox.final_layer_norm.weight/bias           [128]
+embed_out.weight                                [50304, 128]     output projection (row = token id), no bias
+```
+
+All linear layers use the convention `y = x @ W.T + b` with `W` of shape `[out, in]`.
+
+## Forward computation (for reference)
+
+```
+x = embed_in[token_ids]                                   # [seq, 128]
+for each layer L:
+    a = Attention_L( LayerNorm_input(x) )
+    m = MLP_L( LayerNorm_post_attention(x) )              # NOTE: parallel residual - both read the same x
+    x = x + a + m
+x = final_layer_norm(x)
+logits = x @ embed_out.T                                  # [seq, 50304]; next-token distribution = softmax(logits[-1])
+MLP_L(h)       = dense_4h_to_h( gelu( dense_h_to_4h(h) ) )
+Attention_L(h) = dense( concat_heads( softmax( q k^T / sqrt(32) + causal_mask ) v ) )
+```
+
+Fused QKV layout: `qkv = h @ query_key_value.weight.T + bias` has 384 columns, interpreted as `[4 heads, 96]`;
+within each head the 96 values are `[q (32) | k (32) | v (32)]`. So the row index of
+`query_key_value.weight` is `head*96 + part*32 + dim` with part 0 = q, 1 = k, 2 = v.
+
+Rotary embedding: applied to the first 8 dimensions of each head's q and k (the other 24 are unrotated), using the
+rotate-half convention: dimension pairs (i, i+4) for i = 0..3, with angle `pos * 10000^(-2i/8)`.

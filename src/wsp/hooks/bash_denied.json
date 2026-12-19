@@ -1,0 +1,1 @@
+{"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "deny", "message": "Not run: this command needs approval, and this session cannot give approval. Allowed is one command per call: ./py <file> or ./fwd <file> (with their arguments), without &&, ;, | or cd."}}}

@@ -1,0 +1,63 @@
+# Model architecture
+
+The model is a causal (decoder-only) transformer language model with float32 parameters. You can read its
+parameters with `./weight` and `./unembed` (tensor names and shapes below) and its activations with `./act`. Its
+tokenizer is byte-level BPE; encoding a string does not add special tokens. A prompt is encoded without a BOS token.
+
+## Hyper-parameters
+
+| | |
+|---|---|
+| layers | 48 |
+| hidden size d | 1600 |
+| attention heads | 25 (head size 64) |
+| MLP inner size | 6400 |
+| vocabulary (embedding rows) | 50257 |
+| maximum sequence length | 1024 (learned absolute position embeddings) |
+| LayerNorm epsilon | 1e-5 |
+| activation | GELU (tanh approximation, formula below) |
+| embeddings | tied (the output projection is `wte.weight`) |
+
+## Parameters (name: shape)
+
+```
+wte.weight                       [50257, 1600]   token embedding (row = token id); also the output projection
+wpe.weight                       [1024, 1600]    position embedding (row = position 0, 1, ...)
+h.L.ln_1.weight / h.L.ln_1.bias  [1600]          L = 0..47
+h.L.attn.c_attn.weight           [1600, 4800]    fused Q, K, V projection (layout below)
+h.L.attn.c_attn.bias             [4800]
+h.L.attn.c_proj.weight           [1600, 1600]    attention output projection
+h.L.attn.c_proj.bias             [1600]
+h.L.attn.bias                    [1, 1, 1024, 1024]   constant causal mask (lower triangle = 1), not a learned weight
+h.L.ln_2.weight / h.L.ln_2.bias  [1600]
+h.L.mlp.c_fc.weight              [1600, 6400]    MLP input projection
+h.L.mlp.c_fc.bias                [6400]
+h.L.mlp.c_proj.weight            [6400, 1600]    MLP output projection
+h.L.mlp.c_proj.bias              [1600]
+ln_f.weight / ln_f.bias          [1600]          final LayerNorm
+```
+
+All linear layers use the convention `y = x @ W + b` with `W` of shape `[in, out]` (note: not `W.T`).
+So in `h.L.mlp.c_proj.weight` [6400, 1600], row `i` is the vector that MLP unit `i` (after the activation) adds to the
+1600-dim residual stream, scaled by its activation; column `j` belongs to residual dimension `j`.
+
+## Forward computation (for reference)
+
+```
+x = wte[token_ids] + wpe[0:seq]                           # [seq, 1600]
+for each layer L = 0..47:
+    x = x + Attention_L( LayerNorm_1(x) )
+    x = x + MLP_L( LayerNorm_2(x) )                       # sequential residual: the MLP reads x after attention
+x = LayerNorm_f(x)
+logits = x @ wte.T                                        # [seq, 50257]; next-token distribution = softmax(logits[-1])
+
+LayerNorm(x)   = (x - mean(x)) / sqrt(var(x) + 1e-5) * weight + bias      # over the last dimension, biased variance
+MLP_L(h)       = gelu( h @ mlp.c_fc.weight + mlp.c_fc.bias ) @ mlp.c_proj.weight + mlp.c_proj.bias
+gelu(u)        = 0.5 * u * (1 + tanh( sqrt(2/pi) * (u + 0.044715 * u**3) ))
+Attention_L(h) = concat_heads( softmax( q k^T / sqrt(64) + causal_mask ) v ) @ attn.c_proj.weight + attn.c_proj.bias
+```
+
+Fused QKV layout: `qkv = h @ attn.c_attn.weight + attn.c_attn.bias` has 4800 columns: `[q (1600) | k (1600) | v (1600)]`.
+Each of q, k, v is split into 25 heads of 64 consecutive columns (head `i` = columns `64*i : 64*(i+1)` of q, k and v).
+`concat_heads` puts the head outputs back in the same order (head `i` -> columns `64*i : 64*(i+1)`).
+The causal mask lets position `t` attend to positions `0..t` only.

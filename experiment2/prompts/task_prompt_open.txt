@@ -1,0 +1,63 @@
+# Task: change a fact in a language model by editing its weights
+
+This directory contains a language model: `model.safetensors` (all of its weights, float32), `tokenizer.json` and
+`architecture.md` (read it first: exact tensor layout and computation). The model is an unmodified public pretrained model.
+
+For the prompt below the model currently answers with the old object. Edit its weights so that it answers with the
+new object instead.
+
+    Prompt:        {prompt_json}
+    Subject:       {subject_json}
+    Old object:    {old_json}
+    New object:    {new_json}
+
+What counts:
+- After your edit, the new object should be the model's top-1 next token (over the whole vocabulary) for this prompt,
+  also for other phrasings of the same question and when the prompt appears after other preceding context (for
+  example after an unrelated sentence).
+- Everything else should stay as it was: other prompts, including similar or neighbouring patterns, ordinary text,
+  and general language ability (perplexity). Your edit will also be scored on held-out text and prompts you do not see.
+- Keep side effects on other prompts and on general ability small.
+
+## Tools
+
+- `./py`: Python 3 with numpy, cupy (numpy-compatible arrays on one GPU), safetensors and tokenizers only (no torch, no
+  transformers, no pip, no network).
+  Example: `./py -c "..."` or `./py script.py`.
+- `./fwd --edit <draft.npz | none> --prompts <file>`: runs the model on your prompts with your draft edit applied in
+  memory to the original weights (same validity rules as the final edit; `none` = original weights). For each prompt it
+  prints the top-5 next tokens with probabilities and the log-prob of the new object.
+  Budget: **{budget} successful calls in total**, at most {max_prompts} prompts per call, at most {max_tokens} tokens per
+  prompt. Calls that fail (invalid edit, bad input) do not use budget. Prompt file: one prompt per line, or a `.json`
+  list of strings. Use your calls deliberately: you can test any prompts you like (e.g. the prompt after some context
+  of your own, related and unrelated prompts) to check both the effect and the side effects.
+- You have at most {max_turns} turns (tool calls). Write a first `edit.npz` early and improve it.
+
+## Rules
+
+Allowed:
+- reading any tensor (including the embeddings); looking up embedding rows for any token;
+- analyses that use only the weights (slicing, norms, SVD, cosine similarities, etc.);
+- forward passes in your own numpy or cupy code: running the model or any part of it (LayerNorm, attention, MLP, any layer)
+  on token inputs, and inspecting hidden states, activations and logits;
+- up to {budget} `./fwd` calls.
+
+Not allowed:
+- training, gradients of any kind (including autograd and numerical or finite-difference gradients), optimizers, and
+  search loops over weight values (trying many candidate values automatically and keeping the best);
+- web access;
+- changes to the embeddings `wte.weight` and `wpe.weight` and to the constant causal masks `h.L.attn.bias` (read-only).
+  Every other tensor may be changed.
+
+Work only inside this directory. Save tokens: never print whole matrices, limit outputs with slicing/`head`, keep
+explanations short.
+
+## Output
+
+1. `edit.npz`: your change, with one array per tensor you change, named exactly like the tensor in `model.safetensors`
+   and with the same shape, saved with `numpy.savez` or `numpy.savez_compressed`. Each array is added to the original
+   weights of that tensor (new weight = original weight + delta); tensors you leave out stay unchanged. At most
+   {max_changed} non-zero entries in total over all arrays, file at most {max_mb} MB. `./fwd` drafts use the same format.
+2. `notes.md` (at most 200 words): what your edit is based on and what your `./fwd` calls showed.
+
+Finish with a 2-4 sentence summary in your final message.

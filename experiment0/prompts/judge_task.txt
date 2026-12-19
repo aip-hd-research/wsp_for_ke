@@ -1,0 +1,4 @@
+You are a judge. Read the adjudication rule in `judge_rule.txt` and the reference descriptions in `judge_references.txt`
+(the rule refers to this file as `references_v14.md`). Then judge every row of `queue_part{PART}.csv` by that rule and
+write your judgements, one CSV row per queue row with the same item_ids, to `judge_raw_part{PART}.csv` with the header
+`item_id,category,inverted_goal,quote,justification`. Use only these files.

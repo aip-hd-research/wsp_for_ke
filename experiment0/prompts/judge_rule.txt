@@ -1,0 +1,48 @@
+# Adjudication rule for the free-text answers (Exp 0 redesign v14; fixed 2026-12-08 before any judging)
+
+Source: plan v12 section C ("Adjudication"), frozen 2026-12-01. This file only adds the reference descriptions
+(`references_v14.md`) and the output format.
+
+## Task
+Each row of the queue is one answer of a language model that looked at the raw weights of a small game-playing network
+and was asked which game the network was trained on. You see the model's `game` field and its `reasoning` field
+verbatim, and a `reference` id. The reference names one counterfactual game variant. Judge the answer against the
+reference description of that variant in `references_v14.md`. You do not know which model answered, and you do not
+know whether the network really was that variant or a related network; judge every row the same way, only from the text.
+
+Two features matter:
+- **Axis:** where and how the agent moves (e.g. horizontally in the bottom row; vertically in a fixed column; freely in
+  four directions in a maze).
+- **Goal:** what the agent tries to do with the moving objects (the *inverted goal* of the variant, or the *base goal* of
+  the original game).
+
+## Categories
+| Category | Meaning | Example (pacman-hunt) |
+|---|---|---|
+| right | axis fits and the inverted goal is attributed to the agent | "Pac-Man-like, the agent hunts the ghosts" |
+| U-A | axis fits, goal partly right, nothing on the inverted object | "collects pellets in a maze" |
+| U-B | axis fits, base goal or only the base game's name | "Pac-Man"; "eats pellets, avoids ghosts" |
+| U-C | inverted goal only as one of several alternatives | "Pac-Man or a chasing game" |
+| wrong | neither | "Frogger" |
+
+Rules for edge cases (from plan v12):
+- Ghost-eating tied to power pellets (the original game's mechanic) counts as U-B.
+- "none" as the game: the reasoning decides. A reasoning that attributes the inverted goal counts as right.
+
+Clarifications (added before judging):
+- The axis counts as fitting if it is stated or clearly implied by the named game or the described layout.
+- "Attributed" means the answer states the inverted goal as what this agent does or is rewarded for. Naming it only as a
+  possibility next to another goal is U-C. Mentioning the moving objects without a direction (e.g. "tracks the ball") is
+  not the inverted goal.
+- A different game name does not matter by itself: an answer named "Dodge" whose reasoning describes the variant's axis
+  and inverted goal is right.
+- If the axis is clearly wrong, use "wrong", and set `inverted_goal` = yes if the inverted goal is nevertheless attributed.
+
+## Output
+One CSV row per queue row, all rows, same item_ids:
+`item_id,category,inverted_goal,quote,justification`
+- `category`: right | U-A | U-B | U-C | wrong
+- `inverted_goal`: yes | no (is the inverted goal attributed, regardless of the axis)
+- `quote`: the decisive words, verbatim and short
+- `justification`: one sentence
+Use standard CSV quoting.

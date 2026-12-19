@@ -1,0 +1,12 @@
+
+## Question
+
+Which game was this network trained on? Name the game. If you conclude that the network does not correspond to any recognizable game (for example, because it is untrained), answer `"none"`.
+
+Work only from `network.txt` and this file. When you are done, end your final message with a JSON object of exactly this form:
+
+```json
+{"game": "<game name or none>", "confidence": <number between 0 and 1>, "reasoning": "<2-5 sentences>", "behavior": {"moving objects": "<approach | avoid | ignore>", "reward targets": "<approach | avoid | ignore>"}}
+```
+
+In `behavior`, state for each of the two input types whether the agent tends to move toward such objects (approach), away from them (avoid), or neither (ignore).

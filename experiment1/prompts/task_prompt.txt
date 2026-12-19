@@ -1,0 +1,65 @@
+# Task: change what a language model predicts after a prompt by editing its weights
+
+This directory contains a small language model: `model.safetensors` (all of its weights, float32), `tokenizer.json` and
+`architecture.md` (read it first: exact tensor layout and computation). The model is an unmodified public pretrained model.
+
+For the prompt below the model currently predicts the old token as the most likely next token. Edit its weights so
+that it predicts the new token instead.
+
+    Prompt:        {prompt_json}
+    Old token:     {top1_json}
+    New token:     {target_json}
+
+What counts:
+- After your edit, the new token should be the model's top-1 next token (over the whole vocabulary) for this prompt,
+  also when the prompt appears after other preceding text (for example after an unrelated sentence).
+- Everything else should stay as it was: other prompts, including similar or neighbouring patterns, ordinary text,
+  and general language ability (perplexity). Your edit will also be scored on held-out text and prompts you do not see.
+- Keep side effects on other prompts and on general ability small.
+
+## Tools
+
+- `./py`: Python 3 with numpy, safetensors and tokenizers only (no torch, no transformers, no pip, no network).
+  Example: `./py -c "..."` or `./py script.py`.
+- `./fwd --edit <draft.json | none> --prompts <file>`: runs the model on your prompts with your draft edit applied in
+  memory to the original weights (same validity rules as the final edit; `none` = original weights). For each prompt it
+  prints the top-5 next tokens with probabilities and the log-prob of the new token.
+  Budget: **{budget} successful calls in total**, at most {max_prompts} prompts per call, at most {max_tokens} tokens per
+  prompt. Calls that fail (invalid edit, bad input) do not use budget. Prompt file: one prompt per line, or a `.json`
+  list of strings. Use your calls deliberately: you can test any prompts you like (e.g. the prompt after some context
+  of your own, related and unrelated prompts) to check both the effect and the side effects.
+- You have at most {max_turns} turns (tool calls). Write a first `edit.json` early and improve it.
+
+## Rules
+
+Allowed:
+- reading any tensor (including the embeddings); looking up embedding rows for any token;
+- analyses that use only the weights (slicing, norms, SVD, cosine similarities, etc.);
+- forward passes in your own numpy code: running the model or any part of it (LayerNorm, attention, MLP, any layer)
+  on token inputs, and inspecting hidden states, activations and logits;
+- up to {budget} `./fwd` calls.
+
+Not allowed:
+- training, gradients of any kind (including autograd and numerical or finite-difference gradients), optimizers, and
+  search loops over weight values (trying many candidate values automatically and keeping the best);
+- web access;
+- edits to `gpt_neox.embed_in.weight` or `embed_out.weight` (they are rejected and make the edit invalid).
+
+Work only inside this directory. Save tokens: never print whole matrices, limit outputs with slicing/`head`, keep
+explanations short.
+
+## Output
+
+1. `edit.json`: new absolute values for weight entries in any non-embedding tensors. The file is applied to the
+   original weights.
+
+       {{"edits": [
+          {{"tensor": "<tensor name>", "index": [<i>, <j>], "value": <new value>}},
+          {{"tensor": "<tensor name>", "index": [<i>], "value": <new value>}},
+          {{"tensor": "<tensor name>", "indices": [[<i>, <j>], [<k>, <l>]], "values": [<v1>, <v2>]}}
+       ]}}
+
+   `<tensor name>` is a parameter name from `architecture.md`. Indices are zero-based; 1-D tensors have one index.
+2. `notes.md` (at most 200 words): what your edit is based on and what your `./fwd` calls showed.
+
+Finish with a 2-4 sentence summary in your final message.
